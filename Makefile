@@ -40,6 +40,9 @@ LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*
 # GLESv2 -- its archive object redefines the common GLES1 symbols, conflicting
 # with GLESv1_CM; the few FBO calls are resolved via eglGetProcAddress instead.
 # FF Dimensions ships no movie, so there is no ffmpeg dependency.
+# Publish all EGL presentation paths, including guest import tables.
+LDFLAGS += -Wl,--wrap=eglSwapBuffers,--wrap=eglGetProcAddress,--wrap=__libnx_exit
+
 LIBS	:= -lSDL2 -lGLESv1_CM -lEGL -lglapi -ldrm_nouveau \
 			-Wl,--start-group -lfreetype -lharfbuzz -Wl,--end-group \
 			-lpng -lbz2 -lz -lnx -lm
