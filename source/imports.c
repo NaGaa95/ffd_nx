@@ -45,6 +45,16 @@ typedef void (*PFN_BindFramebuffer)(GLenum, GLuint);
 typedef GLenum (*PFN_CheckFramebufferStatus)(GLenum);
 typedef void (*PFN_DeleteFbo)(GLsizei, const GLuint *);
 
+#ifdef __SWITCH2__
+// desktop GL has no ETC1 format, but ETC1 data is valid ETC2 RGB8
+static void glCompressedTexImage2D_etc2(GLenum target, GLint level, GLenum internalformat, GLsizei width,
+                                        GLsizei height, GLint border, GLsizei size, const void *data) {
+  if (internalformat == 0x8D64) // GL_ETC1_RGB8_OES
+    internalformat = 0x9274;    // GL_COMPRESSED_RGB8_ETC2
+  glCompressedTexImage2D(target, level, internalformat, width, height, border, size, data);
+}
+#endif
+
 static void *resolve_gl(const char *core, const char *oes) {
   void *p = (void *)eglGetProcAddress(core);
   if (!p && oes)
@@ -312,7 +322,11 @@ DynLibFunction dynlib_functions[] = {
   { "glBlendFunc", (uintptr_t)&glBlendFunc },
   { "glColor4f", (uintptr_t)&glColor4f },
   { "glColorPointer", (uintptr_t)&glColorPointer },
+#ifdef __SWITCH2__
+  { "glCompressedTexImage2D", (uintptr_t)&glCompressedTexImage2D_etc2 },
+#else
   { "glCompressedTexImage2D", (uintptr_t)&glCompressedTexImage2D },
+#endif
   { "glDeleteTextures", (uintptr_t)&glDeleteTextures },
   { "glDepthFunc", (uintptr_t)&glDepthFunc },
   { "glDepthMask", (uintptr_t)&glDepthMask },

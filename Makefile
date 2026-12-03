@@ -7,7 +7,12 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/de
 endif
 
 TOPDIR ?= $(CURDIR)
+# make SWITCH2=1 builds for the Switch 2 (kaiHEN homebrew) with the ounce-devkit's libounce
+ifeq ($(SWITCH2),1)
+include $(DEVKITPRO)/libounce/switch2_rules
+else
 include $(DEVKITPRO)/libnx/switch_rules
+endif
 
 #---------------------------------------------------------------------------------
 TARGET		:=	ffd_nx
@@ -19,10 +24,19 @@ SOURCES		:=	source
 DATA		:=	data
 INCLUDES	:=	source
 
+ifeq ($(SWITCH2),1)
+TARGET		:=	$(TARGET)2
+BUILD		:=	build_switch2
+endif
+
 #---------------------------------------------------------------------------------
 # options for code generation
 #---------------------------------------------------------------------------------
+ifeq ($(SWITCH2),1)
+ARCH	:=	$(SWITCH2_CPU) -mtp=soft -fPIE
+else
 ARCH	:=	-march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+endif
 
 CFLAGS	:=	-g -Wall -O2 -ffunction-sections \
 			$(ARCH) $(DEFINES)
@@ -32,7 +46,7 @@ CFLAGS	+=	$(INCLUDE) -D__SWITCH__
 CXXFLAGS	:= $(CFLAGS)
 
 ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LDFLAGS	=	-specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 # SDL2 backs the OpenSL ES shim (audio). GLESv1_CM is the fixed-function
 # pipeline the Micro3D engine renders with; EGL/glapi/drm_nouveau are pulled in
@@ -40,12 +54,31 @@ LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*
 # GLESv2 -- its archive object redefines the common GLES1 symbols, conflicting
 # with GLESv1_CM; the few FBO calls are resolved via eglGetProcAddress instead.
 # FF Dimensions ships no movie, so there is no ffmpeg dependency.
+ifneq ($(SWITCH2),1)
 # Publish all EGL presentation paths, including guest import tables.
 LDFLAGS += -Wl,--wrap=eglSwapBuffers,--wrap=eglGetProcAddress,--wrap=__libnx_exit
+endif
 
 LIBS	:= -lSDL2 -lGLESv1_CM -lEGL -lglapi -ldrm_nouveau \
 			-Wl,--start-group -lfreetype -lharfbuzz -Wl,--end-group \
 			-lpng -lbz2 -lz -lnx -lm
+
+ifeq ($(SWITCH2),1)
+# Switch 2: Mesa's Switch 2 SDK (mesa-26.2.7-switch2-horizon-sdk, installed in
+# portlibs/switch2 or given as SWITCH2_MESA), whose libEGL also holds the GL and
+# GLES entry points, and kaiHEN's code mapping (libkaihen)
+SWITCH2_MESA	?=	$(PORTLIBS_SWITCH2)
+ifneq ($(MAKECMDGOALS),clean)
+ifeq ($(wildcard $(SWITCH2_MESA)/lib/libmesa_egl.a),)
+$(error "No Switch 2 Mesa SDK in $(SWITCH2_MESA): install mesa-26.2.7-switch2-horizon-sdk there or set SWITCH2_MESA")
+endif
+endif
+CPPFLAGS	:=	-I$(SWITCH2_MESA)/include $(CPPFLAGS)
+OVERLAY_LIBPATHS	:=	-L$(SWITCH2_MESA)/lib $(OVERLAY_LIBPATHS)
+LIBS	:=	-lkaihen $(filter-out -lGLESv1_CM,$(LIBS))
+LDFLAGS	+=	-Wl,--wrap=hidInitializeKeyboard,--wrap=hidInitializeMouse,--wrap=hidInitializeTouchScreen \
+			-Wl,--wrap=__libnx_exit,--wrap=__nx_exit
+endif
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

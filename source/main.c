@@ -23,6 +23,7 @@
 #include "obb.h"
 #include "gfx.h"
 #include "opensles.h"
+#include "nx2_platform.h"
 
 static void *heap_so_base = NULL;
 static size_t heap_so_limit = 0;
@@ -70,6 +71,10 @@ void __libnx_initheap(void) {
 }
 
 static void check_syscalls(void) {
+#ifdef __SWITCH2__
+  if (!nx2CanMapCode())
+    fatal_error("Code mapping is unavailable.\nStart kaiHEN's Homebrew Menu by holding R while launching a game.");
+#else
   if (!envIsSyscallHinted(0x77))
     fatal_error("svcMapProcessCodeMemory is unavailable.");
   if (!envIsSyscallHinted(0x78))
@@ -78,6 +83,7 @@ static void check_syscalls(void) {
     fatal_error("svcSetProcessMemoryPermission is unavailable.");
   if (envGetOwnProcessHandle() == INVALID_HANDLE)
     fatal_error("Own process handle is unavailable.");
+#endif
 }
 
 static void check_data(void) {
@@ -89,6 +95,10 @@ static void check_data(void) {
 }
 
 static void set_screen_size(int w, int h) {
+#ifdef __SWITCH2__
+  if (w <= 0 || h <= 0 || w > NX2_MAX_WIDTH || h > NX2_MAX_HEIGHT) {
+    nx2ModeSize(&screen_width, &screen_height);
+#else
   if (w <= 0 || h <= 0 || w > 1920 || h > 1080) {
     if (appletGetOperationMode() == AppletOperationMode_Console) {
       screen_width = 1920;
@@ -97,6 +107,7 @@ static void set_screen_size(int w, int h) {
       screen_width = 1280;
       screen_height = 720;
     }
+#endif
   } else {
     screen_width = w;
     screen_height = h;
@@ -107,6 +118,15 @@ static void set_screen_size(int w, int h) {
 // EGL / GLES1 context on the default NWindow
 // ---------------------------------------------------------------------------
 
+#ifdef __SWITCH2__
+// the Switch 2's Mesa has no OpenGL ES 1: the fixed-function renderer runs on a GL compatibility context
+#define GLES1_EGL_API EGL_OPENGL_API
+#define GLES1_EGL_BIT EGL_OPENGL_BIT
+#else
+#define GLES1_EGL_API EGL_OPENGL_ES_API
+#define GLES1_EGL_BIT EGL_OPENGL_ES_BIT
+#endif
+
 static EGLDisplay s_display = EGL_NO_DISPLAY;
 static EGLContext s_context = EGL_NO_CONTEXT;
 static EGLSurface s_surface = EGL_NO_SURFACE;
@@ -115,13 +135,13 @@ static int egl_init(void) {
   s_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
   if (!s_display) { debugPrintf("egl: no display\n"); return 0; }
   eglInitialize(s_display, NULL, NULL);
-  if (!eglBindAPI(EGL_OPENGL_ES_API)) { debugPrintf("egl: bindAPI failed\n"); return 0; }
+  if (!eglBindAPI(GLES1_EGL_API)) { debugPrintf("egl: bindAPI failed\n"); return 0; }
 
   // FF Dimensions' chooser asks for RGBA8 + depth16; RGBA8/D24 is a superset.
   const EGLint cfg_attr[] = {
     EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
     EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8,
-    EGL_RENDERABLE_TYPE, EGL_OPENGL_ES_BIT, // GLES1
+    EGL_RENDERABLE_TYPE, GLES1_EGL_BIT,
     EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
     EGL_NONE
   };
@@ -137,7 +157,13 @@ static int egl_init(void) {
   s_surface = eglCreateWindowSurface(s_display, config, win, NULL);
   if (!s_surface) { debugPrintf("egl: no surface\n"); return 0; }
 
-  const EGLint ctx_attr[] = { EGL_CONTEXT_CLIENT_VERSION, 1, EGL_NONE };
+  const EGLint ctx_attr[] = {
+    EGL_CONTEXT_CLIENT_VERSION, 1,
+#ifdef __SWITCH2__
+    EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT,
+#endif
+    EGL_NONE
+  };
   s_context = eglCreateContext(s_display, config, EGL_NO_CONTEXT, ctx_attr);
   if (!s_context) { debugPrintf("egl: no context\n"); return 0; }
 
